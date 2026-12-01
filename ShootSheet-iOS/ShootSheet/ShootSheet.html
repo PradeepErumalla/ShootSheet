@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ShootSheet">
+<title>ShootSheet</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Manrope:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<link rel="stylesheet" href="ShootSheet.css">
+</head>
+<body>
+<main>
+<h1>ShootSheet</h1>
+<p class="sub">Build a quote, set every price yourself, save it as PDF or JPEG.</p>
+
+<section>
+<h2>Quote details</h2>
+<label class="f" for="studio">Your name or studio</label><input type="text" id="studio" data-k="studio" autocomplete="organization">
+<label class="f" for="client">Client</label><input type="text" id="client" data-k="client">
+<label class="f" for="event">Shoot or event</label><input type="text" id="event" data-k="event">
+<div class="two">
+<div><label class="f" for="date">Quote date</label><input type="date" id="date" data-k="date"></div>
+<div><label class="f" for="no">Quote number</label><input type="text" id="no" data-k="no"></div>
+</div>
+</section>
+
+<section>
+<h2>Services</h2>
+<p class="hint">Tick what you offer and enter your price. The − and + buttons change it by 1,000.</p>
+<div id="L-sv"></div><button class="add" data-add="sv">Add a service</button>
+</section>
+
+<section>
+<h2>Deliverables</h2>
+<p class="hint">Leave the price at 0 to show it as included.</p>
+<div id="L-dv"></div><button class="add" data-add="dv">Add a deliverable</button>
+</section>
+
+<section>
+<h2>Terms and conditions</h2>
+<p class="hint">Edit any line or add your own.</p>
+<div id="L-tc"></div><button class="add" data-add="tc">Add a term</button>
+</section>
+
+<section>
+<h2>Discount</h2>
+<label class="f" for="adjustMode">Discount type</label>
+<select id="adjustMode"><option value="amount">Amount (₹)</option><option value="percent">Percentage (%)</option></select>
+<div><label class="f" id="discLabel" for="disc">Discount (₹)</label><input type="text" id="disc" data-k="disc" inputmode="decimal"></div>
+</section>
+
+<section id="prev">
+<h2>Preview</h2>
+<p class="hint">Saved at phone-screen size (9:16). Long quotes continue on extra pages, marked by dashed lines.</p>
+<label class="f" for="logo">Background logo</label>
+<input type="file" id="logo" accept="image/png,image/jpeg,image/webp">
+<div id="pv"><div id="scaler"><div id="sheet"></div></div></div>
+<div class="two" style="margin-top:12px">
+<button class="btn" id="bPdf">Save as PDF</button>
+<button class="btn alt" id="bJpg">Save as JPEG</button>
+</div>
+</section>
+</main>
+
+<div id="bar"><div><small>Total</small><b id="barTot">0.00</b></div><button class="btn" id="bGo">Preview and save</button></div>
+<div id="toast" role="status"></div>
+
+<script>
+var today=new Date().toISOString().slice(0,10);
+var S={studio:"PR Cini Frames",client:"",event:"",date:today,no:"Q-001",cur:"₹",adjustMode:"amount",disc:"",logo:"",
+sv:[["Photography coverage"],["Videography"],["Drone footage"],["Photo editing and retouching"],["Second photographer"]].map(function(a){return{on:false,name:a[0],price:""}}),
+dv:[["Edited digital photos (high resolution)"],["Online gallery for sharing"],["Printed album"],["Highlight video"],["USB drive in a gift box"]].map(function(a){return{on:false,name:a[0],price:""}}),
+tc:["50% advance to confirm the date; balance due on the day of the shoot.","Edited photos delivered within 30 days of the shoot.","Travel and stay outside the home city are charged extra.","The advance is non-refundable if the client cancels.","Copyright stays with the photographer; the client may use photos for personal purposes."].map(function(t){return{on:true,name:t}})};
+
+function h(tag,attrs,kids){var e=document.createElement(tag);for(var k in (attrs||{})){if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k])}(kids||[]).forEach(function(c){e.appendChild(c)});return e}
+function $(s){return document.querySelector(s)}
+function num(v){var n=parseFloat(v);return isNaN(n)?0:n}
+function grp(s){s=String(s==null?"":s);if(s==="")return"";var p=s.split("."),i=p[0].replace(/^0+(?=\d)/,"");if(S.cur==="₹"&&i.length>3)i=i.slice(0,-3).replace(/\B(?=(\d{2})+(?!\d))/g,",")+","+i.slice(-3);else i=i.replace(/\B(?=(\d{3})+(?!\d))/g,",");return p.length>1?i+"."+p[1]:i}
+function money(n){return S.cur+" "+n.toLocaleString(S.cur==="₹"?"en-IN":"en",{minimumFractionDigits:2,maximumFractionDigits:2})}
+
+function renderList(key){
+  var box=$("#L-"+key);box.textContent="";
+  S[key].forEach(function(it,i){
+    var cb=h("input",{type:"checkbox","aria-label":"Include"});cb.checked=it.on;
+    cb.onchange=function(){it.on=cb.checked;draw()};
+    var x=h("button",{class:"x","aria-label":"Remove",type:"button",text:"×"});
+    x.onclick=function(){S[key].splice(i,1);renderList(key);draw()};
+    var row;
+    if(key==="tc"){
+      var term;
+      if(it.custom){
+        term=h("textarea",{"aria-label":"Term","data-name":""});term.value=it.name;
+        term.oninput=function(){it.name=term.value;draw()};
+      }else term=h("span",{class:"item-name term-name",text:it.name});
+      row=h("div",{class:"row t"},[cb,term,x]);
+    }else{
+      var nm;
+      if(it.custom){
+        nm=h("input",{type:"text","aria-label":"Name","data-name":""});nm.value=it.name;
+        nm.oninput=function(){it.name=nm.value;draw()};
+      }else nm=h("span",{class:"item-name",text:it.name});
+      var pr=h("input",{type:"text",inputmode:"numeric",placeholder:"Price","aria-label":"Price"});pr.value=grp(it.price);
+      function setP(v){v=Math.max(0,v);it.price=v?String(v):"";pr.value=grp(it.price);if(v&&!it.on){it.on=true;cb.checked=true}draw()}
+      pr.oninput=function(){var raw=pr.value.replace(/[^\d.]/g,"");it.price=raw;pr.value=grp(raw);if(raw!==""&&!it.on){it.on=true;cb.checked=true}draw()};
+      var mn=h("button",{type:"button","aria-label":"Decrease by 1,000",text:"−"}),pl=h("button",{type:"button","aria-label":"Increase by 1,000",text:"+"});
+      mn.onclick=function(){setP(num(it.price)-1000)};pl.onclick=function(){setP(num(it.price)+1000)};
+      row=h("div",{class:"row"},[cb,nm,h("div",{class:"st"},[mn,pr,pl]),x]);
+    }
+    box.appendChild(row);
+  });
+}
+
+function calc(){
+  var sub=0;["sv","dv"].forEach(function(k){S[k].forEach(function(it){if(it.on)sub+=num(it.price)})});
+  var d=S.adjustMode==="percent"?Math.min(sub*num(S.disc)/100,sub):Math.min(num(S.disc),sub);
+  return{sub:sub,d:d,total:sub-d};
+}
+
+function fmtDate(s){if(!s)return"";var d=new Date(s+"T00:00:00");return isNaN(d)?s:d.toLocaleDateString("en",{day:"numeric",month:"long",year:"numeric"})}
+
+function draw(){
+  var c=calc(),sh=$("#sheet");sh.textContent="";
+  $("#barTot").textContent=money(c.total);
+  if(S.logo){
+    var logo=h("img",{class:"sheet-logo",src:S.logo,alt:""});
+    sh.appendChild(logo);
+  }
+  var hd=h("div",{class:"hd"},[
+    h("div",{},[h("h3",{text:S.studio||"Your studio"}),h("div",{text:"Photography quotation"})]),
+    h("div",{class:"r"},[h("div",{text:"Quote "+S.no}),h("div",{text:fmtDate(S.date)})])]);
+  sh.appendChild(hd);
+  sh.appendChild(h("div",{class:"meta"},[
+    h("div",{},[h("span",{text:"Prepared for"}),h("b",{text:S.client||"Client name"})]),
+    h("div",{},[h("span",{text:"Shoot or event"}),h("b",{text:S.event||"—"})])]));
+  [["sv","Services"],["dv","Deliverables"]].forEach(function(p){
+    var items=S[p[0]].filter(function(i){return i.on&&i.name.trim()});
+    sh.appendChild(h("h4",{text:p[1]}));
+    if(!items.length){sh.appendChild(h("div",{class:"empty",text:"Nothing selected"}));return}
+    var tb=h("tbody");
+    items.forEach(function(i){var n=num(i.price);
+      tb.appendChild(h("tr",{},[h("td",{text:i.name}),h("td",{class:"p",text:n>0?money(n):"Included"})]))});
+    sh.appendChild(h("table",{},[tb]));
+  });
+  var tot=h("div",{class:"tot"},[h("div",{},[h("span",{text:"Subtotal"}),h("span",{text:money(c.sub)})])]);
+  if(c.d>0)tot.appendChild(h("div",{},[h("span",{text:"Discount"+(S.adjustMode==="percent"?" ("+num(S.disc)+"%)":"")}),h("span",{text:"− "+money(c.d)})]));
+  tot.appendChild(h("div",{class:"g"},[h("span",{text:"Total"}),h("span",{text:money(c.total)})]));
+  sh.appendChild(tot);
+  var terms=S.tc.filter(function(t){return t.on&&t.name.trim()});
+  if(terms.length){
+    sh.appendChild(h("h4",{text:"Terms and conditions"}));
+    var ol=h("ol");terms.forEach(function(t){ol.appendChild(h("li",{text:t.name}))});sh.appendChild(ol);
+  }
+  layout(sh);
+}
+
+function layout(sh){
+  var P=960,sc=$("#scaler");
+  sc.querySelectorAll(".pb").forEach(function(n){n.remove()});
+  sh.style.minHeight="";
+  function top(e){var y=0;while(e&&e!==sh){y+=e.offsetTop;e=e.offsetParent}return y}
+  sh.querySelectorAll("tr,li,h4,.tot").forEach(function(e){
+    var t=top(e),need=e.offsetHeight+(e.tagName==="H4"?46:0),pg=Math.floor(t/P);
+    if(t+need>(pg+1)*P&&t>pg*P+30){
+      var push=(pg+1)*P+36-t;
+      if(e.tagName==="TR")e.querySelectorAll("td").forEach(function(td){td.style.paddingTop=(7+push)+"px"});
+      else e.style.marginTop=((parseFloat(getComputedStyle(e).marginTop)||0)+push)+"px";
+    }
+  });
+  var pages=Math.max(1,Math.ceil(sh.offsetHeight/P));
+  sh.style.minHeight=pages*P+"px";
+  for(var i=1;i<pages;i++){var m=h("div",{class:"pb"});m.style.top=i*P+"px";m.appendChild(h("span",{text:"Page "+(i+1)}));sc.appendChild(m)}
+  fit();
+}
+
+function fit(){
+  var w=$("#pv").clientWidth,k=Math.min(1,w/540);
+  $("#scaler").style.transform="scale("+k+")";
+  $("#pv").style.height=Math.ceil($("#sheet").offsetHeight*k)+"px";
+}
+window.addEventListener("resize",fit);
+
+function updateAdjustmentLabels(){
+  var unit=S.adjustMode==="percent"?" (%)":" (₹)";
+  $("#discLabel").textContent="Discount"+unit;
+}
+$("#adjustMode").value=S.adjustMode;
+$("#adjustMode").addEventListener("change",function(){S.adjustMode=this.value;updateAdjustmentLabels();draw()});
+updateAdjustmentLabels();
+
+document.querySelectorAll("[data-k]").forEach(function(el){
+  el.value=S[el.dataset.k];
+  el.addEventListener("input",function(){var k=el.dataset.k;if(k==="disc"){var r=el.value.replace(/[^\d.]/g,"");if(S.adjustMode==="percent"&&num(r)>100)r="100";S.disc=r;el.value=grp(r)}else S[k]=el.value;draw()});
+});
+document.querySelectorAll("[data-add]").forEach(function(b){
+  b.onclick=function(){var k=b.dataset.add;
+    S[k].push({on:true,name:"",custom:true});
+    renderList(k);draw();
+    var last=$("#L-"+k).lastElementChild.querySelector("[data-name],textarea");if(last)last.focus();
+  };
+});
+$("#logo").addEventListener("change",function(){
+  var file=$("#logo").files[0];
+  if(!file)return;
+  var reader=new FileReader();
+  reader.onload=function(){S.logo=reader.result;draw()};
+  reader.readAsDataURL(file);
+});
+$("#bGo").onclick=function(){$("#prev").scrollIntoView({behavior:"smooth"})};
+
+function toast(m){var t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(function(){t.style.display="none"},3200)}
+
+function snap(){
+  var c=$("#sheet").cloneNode(true);c.removeAttribute("id");
+  var box=h("div");box.style.cssText="position:fixed;left:-10000px;top:0;width:540px";
+  box.appendChild(c);document.body.appendChild(box);
+  return html2canvas(c,{scale:2,backgroundColor:"#ffffff",useCORS:true}).then(function(cv){box.remove();return cv},function(e){box.remove();throw e});
+}
+function pagesOf(cv){var ph=Math.round(cv.width*16/9),n=Math.max(1,Math.round(cv.height/ph)),out=[];for(var i=0;i<n;i++){var hh=Math.min(ph,cv.height-i*ph),pc=document.createElement("canvas");pc.width=cv.width;pc.height=ph;var g=pc.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,pc.width,ph);g.drawImage(cv,0,i*ph,cv.width,hh,0,0,cv.width,hh);out.push(pc)}return out}
+function blobOf(cv){return new Promise(function(res){cv.toBlob(res,"image/jpeg",0.92)})}
+
+function pdfBlob(cv){
+  var J=window.jspdf.jsPDF,doc=new J({unit:"mm",format:[90,160]});
+  var pw=90,ph=160,pxPage=Math.floor(cv.width*ph/pw),y=0,first=true;
+  while(y<cv.height){
+    var sl=Math.min(pxPage,cv.height-y),pc=document.createElement("canvas");
+    pc.width=cv.width;pc.height=sl;
+    var g=pc.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,pc.width,pc.height);
+    g.drawImage(cv,0,y,cv.width,sl,0,0,cv.width,sl);
+    if(!first)doc.addPage();first=false;
+    doc.addImage(pc.toDataURL("image/jpeg",0.92),"JPEG",0,0,pw,sl*pw/cv.width);
+    y+=sl;
+  }
+  return doc.output("blob");
+}
+
+function saveNative(filename,blob){
+  return new Promise(function(resolve,reject){
+    var reader=new FileReader();
+    reader.onload=function(){
+      try{
+        var result=String(reader.result),data=result.slice(result.indexOf(",")+1);
+        window.webkit.messageHandlers.fileSave.postMessage({filename:filename,data:data});
+        resolve();
+      }catch(e){reject(e)}
+    };
+    reader.onerror=function(){reject(reader.error||new Error("Couldn’t read the file"))};
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function save(kind){
+  var btns=[$("#bPdf"),$("#bJpg")];btns.forEach(function(b){b.disabled=true});
+  try{
+    var dl=window.claude?await window.claude.use("downloads"):null;
+    var native=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.fileSave;
+    if(!dl&&!native){toast("Saving files isn’t available in this view. Open the page in a browser.");return}
+    var cv=await snap();
+    var name="quote-"+(S.no||"shootsheet").replace(/[^\w-]+/g,"-");
+    if(kind==="pdf"){
+      var pdf=pdfBlob(cv);
+      if(dl)await dl.save({filename:name+".pdf",data:pdf});else await saveNative(name+".pdf",pdf);
+      toast("PDF ready");
+    }else{
+      var pgs=pagesOf(cv);
+      for(var i=0;i<pgs.length;i++){
+        var jpg=await blobOf(pgs[i]),filename=name+(pgs.length>1?"-"+(i+1):"")+".jpg";
+        if(dl)await dl.save({filename:filename,data:jpg});else await saveNative(filename,jpg);
+      }
+      toast(pgs.length>1?pgs.length+" JPEG pages ready":"JPEG ready");
+    }
+  }catch(e){
+    if(!e||e.code!=="declined")toast("Couldn’t save the file. Try again.");
+  }finally{btns.forEach(function(b){b.disabled=false})}
+}
+$("#bPdf").onclick=function(){save("pdf")};
+$("#bJpg").onclick=function(){save("jpg")};
+
+["sv","dv","tc"].forEach(renderList);draw();
+</script>
+</body>
+</html>
