@@ -107,13 +107,11 @@
 <div class="wizard-step" data-step="5">
 <section>
 <h2>Terms and conditions</h2>
-<p class="hint">Edit any line or add your own.</p>
 <div id="L-tc"></div><button class="add" data-add="tc">Add a term</button>
 </section>
 
 <section>
-<h2>Amount before discount</h2>
-<label class="f" for="baseAmount">Quote subtotal (₹)</label>
+<label class="f" for="baseAmount">Total amount (₹)</label>
 <input type="text" id="baseAmount" data-k="baseAmount" inputmode="decimal">
 <p class="hint">Optional. Leave blank to use the calculated service subtotal; enter an amount only to override it.</p>
 </section>
@@ -128,17 +126,13 @@
 
 <div class="wizard-step" data-step="6">
 <section id="prev">
-<h2>Preview</h2>
-<p class="hint">Saved at phone-screen size (9:16). Long quotes continue on extra pages, marked by dashed lines.</p>
-<label class="f" for="logo">Background logo</label>
+<div class="preview-heading">
+<div class="watermark-control">
+<label class="f" for="logo">Add the water mark</label>
 <input type="file" id="logo" accept="image/png,image/jpeg,image/webp">
-<div id="pv"><div id="scaler"><div id="sheet"></div></div></div>
-<div class="two" style="margin-top:12px">
-<button class="btn" id="bPdf">Save as PDF</button>
-<button class="btn alt" id="bJpg">Save as JPEG</button>
 </div>
-<button class="btn save-quote" id="bSaveQuote" type="button">Save quote to Google Sheets</button>
-<p class="hint" id="saveStatus" role="status" aria-live="polite"></p>
+</div>
+<div id="pv"><div id="scaler"><div id="sheet"></div></div></div>
 </section>
 </div>
 </main>
@@ -147,6 +141,15 @@
 <button class="btn alt" id="bBack" type="button">Back</button>
 <div class="bar-total"><small>Total</small><b id="barTot">0.00</b></div>
 <button class="btn" id="bNext" type="button">Next</button>
+<div class="preview-actions" hidden>
+<button class="btn" id="bPdf" type="button" aria-label="Save as PDF" title="Save as PDF">PDF</button>
+<button class="btn" id="bJpg" type="button" aria-label="Save as JPEG" title="Save as JPEG">JPEG</button>
+<button class="btn" id="bSaveQuote" type="button" aria-label="Save quote to Google Sheets" title="Save quote to Google Sheets">Sheets</button>
+<button class="btn share-btn" id="bShare" type="button" aria-label="Share quote as JPEG" title="Share quote as JPEG">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L7 9m5-5 5 5M5 13v7h14v-7"/></svg>
+</button>
+<p class="hint" id="saveStatus" role="status" aria-live="polite"></p>
+</div>
 </div>
 <div id="toast" role="status"></div>
 
@@ -426,10 +429,18 @@ function renderList(key){
 }
 
 function selectedItems(key){
-  var groupSelected=true;
+  if(key==="sv"){
+    var selected=[];
+    S.sv.filter(function(it){return it.isGroup&&it.on&&it.name.trim()}).forEach(function(group){
+      selected.push(group);
+      S.sv.forEach(function(it){
+        if(!it.isGroup&&it.groupId===group.groupId&&it.on&&it.name.trim())selected.push(it);
+      });
+    });
+    return selected;
+  }
   return S[key].filter(function(it){
-    if(key==="sv"&&it.isGroup){groupSelected=it.on;return it.on&&it.name.trim()}
-    return groupSelected&&it.on&&it.name.trim();
+    return it.on&&it.name.trim();
   });
 }
 
@@ -452,8 +463,8 @@ function draw(){
     sh.appendChild(logo);
   }
   var hd=h("div",{class:"hd"},[
-    h("div",{},[h("h3",{text:S.studio||"Your studio"}),h("div",{text:"Photography quotation"})]),
-    h("div",{class:"r"},[h("div",{text:"Quote "+S.no}),h("div",{text:fmtDate(S.date)})])]);
+    h("div",{class:"studio"},[h("h3",{text:S.studio||"Your studio"}),h("div",{text:"Photography quotation"})]),
+    h("div",{class:"r"},[h("div",{text:"Quote "+S.no})])]);
   sh.appendChild(hd);
   sh.appendChild(h("div",{class:"meta"},[
     h("div",{},[h("span",{text:"To"}),h("b",{text:S.client||"Client name"})]),
@@ -479,7 +490,7 @@ function draw(){
   var terms=S.tc.filter(function(t){return t.on&&t.name.trim()});
   if(terms.length){
     sh.appendChild(h("h4",{text:"Terms and conditions"}));
-    var ol=h("ol");terms.forEach(function(t){ol.appendChild(h("li",{text:t.name}))});sh.appendChild(ol);
+    var ol=h("ol",{class:"terms"});terms.forEach(function(t){ol.appendChild(h("li",{text:t.name}))});sh.appendChild(ol);
   }
   layout(sh);
 }
@@ -487,6 +498,7 @@ function draw(){
 function layout(sh){
   var P=960,sc=$("#scaler");
   sc.querySelectorAll(".pb").forEach(function(n){n.remove()});
+  sh.querySelectorAll(".sheet-footer").forEach(function(n){n.remove()});
   sh.style.minHeight="";
   function top(e){var y=0;while(e&&e!==sh){y+=e.offsetTop;e=e.offsetParent}return y}
   sh.querySelectorAll("tr,li,h4,.tot").forEach(function(e){
@@ -499,6 +511,11 @@ function layout(sh){
   });
   var pages=Math.max(1,Math.ceil(sh.offsetHeight/P));
   sh.style.minHeight=pages*P+"px";
+  for(var i=0;i<pages;i++){
+    var footer=h("div",{class:"sheet-footer",text:fmtDate(S.date)});
+    footer.style.top=((i+1)*P-58)+"px";
+    sh.appendChild(footer);
+  }
   for(var i=1;i<pages;i++){var m=h("div",{class:"pb"});m.style.top=i*P+"px";m.appendChild(h("span",{text:"Page "+(i+1)}));sc.appendChild(m)}
   fit();
 }
@@ -539,6 +556,10 @@ function showStep(step){
   currentStep=Math.max(0,Math.min(wizardSteps.length-1,step));
   wizardSteps.forEach(function(el,index){el.hidden=index!==currentStep});
   renderServiceProgress();
+  var isPreview=currentStep===wizardSteps.length-1;
+  $("#bar").classList.toggle("previewing",isPreview);
+  document.body.classList.toggle("preview-mode",isPreview);
+  $(".preview-actions").hidden=!isPreview;
   $("#bBack").hidden=currentStep===0;
   $("#bNext").hidden=currentStep===wizardSteps.length-1;
   $(".bar-total").hidden=currentStep<5;
@@ -613,7 +634,7 @@ function toast(m){var t=$("#toast");t.textContent=m;t.style.display="block";clea
 
 function snap(){
   if(typeof window.html2canvas!=="function")throw new Error("The preview image library did not load. Check your internet connection and refresh.");
-  var c=$("#sheet").cloneNode(true);c.removeAttribute("id");
+  var c=$("#sheet").cloneNode(true);c.removeAttribute("id");c.classList.add("export-sheet");
   var box=h("div");box.style.cssText="position:fixed;left:-10000px;top:0;width:540px";
   box.appendChild(c);document.body.appendChild(box);
   return html2canvas(c,{scale:2,backgroundColor:"#ffffff",useCORS:true}).then(function(cv){box.remove();return cv},function(e){box.remove();throw e});
@@ -634,17 +655,13 @@ function blobOf(cv){
 function pdfBlob(cv){
   var J=window.jspdf&&window.jspdf.jsPDF;
   if(typeof J!=="function")throw new Error("The PDF library did not load. Check your internet connection and refresh.");
-  var doc=new J({unit:"mm",format:[90,160]});
-  var pw=90,ph=160,pxPage=Math.floor(cv.width*ph/pw),y=0,first=true;
-  while(y<cv.height){
-    var sl=Math.min(pxPage,cv.height-y),pc=document.createElement("canvas");
-    pc.width=cv.width;pc.height=sl;
-    var g=pc.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,pc.width,pc.height);
-    g.drawImage(cv,0,y,cv.width,sl,0,0,cv.width,sl);
-    if(!first)doc.addPage();first=false;
-    doc.addImage(pc.toDataURL("image/jpeg",0.92),"JPEG",0,0,pw,sl*pw/cv.width);
-    y+=sl;
-  }
+  var pageWidth=90,pageHeight=160;
+  var doc=new J({unit:"mm",format:[pageWidth,pageHeight]});
+  var pages=pagesOf(cv);
+  pages.forEach(function(page,index){
+    if(index)doc.addPage();
+    doc.addImage(page.toDataURL("image/jpeg",0.92),"JPEG",0,0,pageWidth,pageHeight);
+  });
   return doc.output("blob");
 }
 
@@ -712,6 +729,29 @@ async function save(kind){
 }
 $("#bPdf").onclick=function(){save("pdf")};
 $("#bJpg").onclick=function(){save("jpg")};
+async function shareJpeg(){
+  var button=$("#bShare");
+  if(!$("#date").value){toast("Choose a quote date before sharing.");$("#date").focus();return}
+  if(!window.navigator||typeof window.navigator.share!=="function"){toast("Sharing is not supported on this device.");return}
+  if(typeof window.File!=="function"){toast("This browser cannot create files for sharing.");return}
+  button.disabled=true;
+  try{
+    var cv=await snap(),pages=pagesOf(cv),name="quote-"+(S.no||"shootsheet").replace(/[^\w-]+/g,"-"),files=[];
+    for(var i=0;i<pages.length;i++){
+      var blob=await blobOf(pages[i]),filename=name+(pages.length>1?"-"+(i+1):"")+".jpg";
+      files.push(new window.File([blob],filename,{type:"image/jpeg"}));
+    }
+    if(typeof window.navigator.canShare==="function"&&!window.navigator.canShare({files:files}))
+      throw new Error("JPEG sharing is not supported on this device.");
+    await window.navigator.share({files:files,title:"Quote "+S.no,text:"Photography quote "+S.no});
+    toast("Quote shared");
+  }catch(error){
+    if(error&&error.name==="AbortError")return;
+    console.error("Could not share the quote as JPEG.",error);
+    toast("Could not share quote: "+(error&&error.message||"unknown error"));
+  }finally{button.disabled=false}
+}
+$("#bShare").onclick=shareJpeg;
 
 function initializeApp(){
   ["sv","ao","dv","tc"].forEach(renderList);draw();showStep(0);
