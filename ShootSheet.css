@@ -82,6 +82,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .btn.alt{background:none;border:1.5px solid var(--acc);color:var(--acc)}
 .btn:disabled{opacity:.55}
 #bar{position:fixed;left:50%;width:100%;max-width:320px;transform:translateX(-50%);bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:space-between;gap:8px;z-index:5}
+#bar[hidden]{display:none}
 #bar b{font-family:"Bricolage Grotesque",system-ui,sans-serif;font-size:22px}
 #bar small{display:block;color:var(--mute);font-size:12px;line-height:1.1}
 #bar .btn{width:auto;padding:0 12px;white-space:nowrap}
@@ -115,6 +116,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 :root{--line:#d4d4d4;--acc:#171717;--acc-ink:#fff;--hi:#171717;--field:#e8e8e8}
 :root[data-theme="dark"]{--line:#383838;--acc:#fff;--acc-ink:#111;--hi:#fff;--field:#292929}
 body{min-height:100vh;min-height:100dvh;padding-bottom:calc(86px + env(safe-area-inset-bottom,0px));background:var(--bg)}
+.loading-defaults{max-width:440px;margin:40vh auto 0;padding:16px;text-align:center;color:var(--mute);font-size:13px}
 main{max-width:440px;min-height:100vh;min-height:100dvh;padding:0 24px 24px}
 .app-header{height:56px;display:flex;align-items:center;justify-content:space-between}
 .brand-mini{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:11px;font-weight:700;letter-spacing:-.04em}
@@ -167,6 +169,20 @@ input[type=text],input[type=number],input[type=date],select,textarea{min-height:
 #prev{padding-bottom:10px}
 #prev .two{gap:8px}
 #prev .two .btn{min-width:0}
+#connectSheets{margin:8px 0 0}
+.sheet-setup{margin:8px 0 14px;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.sheet-setup summary{font-size:13px;font-weight:700;cursor:pointer}
+.sheet-setup>p.hint{margin:8px 0}
+.sheet-setup ol{padding-left:20px;margin:8px 0;color:var(--mute);font-size:12px;line-height:1.5}
+.sheet-setup li{padding-left:2px;margin:4px 0}
+.sheet-setup code{font-size:11px}
+.setup-actions{display:flex;align-items:center;gap:12px;margin:8px 0}
+#copyAppsScriptCode{display:inline-flex;align-items:center;gap:7px;min-height:36px;margin:0;padding:7px 10px}
+#copyAppsScriptCode svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.setup-actions a{font-size:12px;color:var(--ink)}
+#appsScriptSetupStatus{min-height:0}
+.save-quote{margin-top:16px}
+#saveStatus{min-height:18px;margin:8px 0 0}
 @media(max-width:360px){
   main{padding-left:16px;padding-right:16px}
   #bar{padding-left:16px;padding-right:16px}

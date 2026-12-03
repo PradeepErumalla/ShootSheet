@@ -12,7 +12,8 @@
 <link rel="stylesheet" href="ShootSheet.css">
 </head>
 <body>
-<main>
+<div class="loading-defaults" id="loadingDefaults" role="status">Loading default sections...</div>
+<main hidden>
 <header class="app-header">
 <span class="brand-mini" aria-hidden="true">SS</span>
 <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">Dark mode</button>
@@ -34,6 +35,33 @@
 <div class="wizard-step" data-step="1">
 <section>
 <h2>Client details</h2>
+<details class="sheet-setup">
+<summary>Set up your Google Sheets connection</summary>
+<p class="hint">Each user deploys the Apps Script under their own Google account.</p>
+<ol>
+<li>Create a project at <a href="https://script.google.com/home/start" target="_blank" rel="noopener">Google Apps Script</a>.</li>
+<li>Copy the code below into the project's <code>Code.gs</code> file and save.</li>
+<li>Choose <strong>Deploy → New deployment → Web app</strong>. Set <strong>Execute as</strong> to <strong>Me</strong> and <strong>Who has access</strong> to <strong>Anyone</strong>, then deploy and authorize.</li>
+<li>Paste the deployment URL ending in <code>/exec</code> below.</li>
+</ol>
+<div class="setup-actions">
+<button class="btn alt" id="copyAppsScriptCode" type="button" aria-label="Copy Apps Script code">
+<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 6V3.5h9.5V14H14M3.5 6H13v10.5H3.5z"/></svg>Copy Code.gs
+</button>
+<a href="./Code.gs" target="_blank" rel="noopener">Open Code.gs</a>
+</div>
+<p class="hint" id="appsScriptSetupStatus" role="status" aria-live="polite"></p>
+<label class="f" for="appsScriptUrl">Your Apps Script web app URL</label>
+<input type="text" id="appsScriptUrl" inputmode="url" autocomplete="url" placeholder="https://script.google.com/macros/s/.../exec">
+<p class="hint">This URL is remembered in this browser. Anyone with it can read or change quotes in eligible sheets.</p>
+<label class="f" for="quoteSpreadsheetUrl">Google Sheets URL</label>
+<input type="text" id="quoteSpreadsheetUrl" inputmode="url" autocomplete="url" placeholder="https://docs.google.com/spreadsheets/d/...">
+<p class="hint">Use a sheet shared as “Anyone with the link — Editor.” This browser remembers the last URL; you can replace it whenever you want.</p>
+</details>
+<label class="f" for="previousQuote">Load a previous quote</label>
+<select id="previousQuote" disabled><option value="">Paste a sheet URL, then load quotes</option></select>
+<button class="btn alt" id="connectSheets" type="button" disabled>Load quotes</button>
+<p class="hint" id="sheetStatus" role="status">Paste a Google Sheets URL, then click Load quotes.</p>
 <label class="f" for="studio">Your name or studio</label><input type="text" id="studio" data-k="studio" autocomplete="organization">
 <label class="f" for="client">To</label><input type="text" id="client" data-k="client">
 <label class="f" for="event">Shoot or event</label><input type="text" id="event" data-k="event">
@@ -84,6 +112,13 @@
 </section>
 
 <section>
+<h2>Amount before discount</h2>
+<label class="f" for="baseAmount">Quote subtotal (₹)</label>
+<input type="text" id="baseAmount" data-k="baseAmount" inputmode="decimal">
+<p class="hint">Optional. Leave blank to use the calculated service subtotal; enter an amount only to override it.</p>
+</section>
+
+<section>
 <h2>Discount</h2>
 <label class="f" for="adjustMode">Discount type</label>
 <select id="adjustMode"><option value="amount">Amount (₹)</option><option value="percent">Percentage (%)</option></select>
@@ -102,11 +137,13 @@
 <button class="btn" id="bPdf">Save as PDF</button>
 <button class="btn alt" id="bJpg">Save as JPEG</button>
 </div>
+<button class="btn save-quote" id="bSaveQuote" type="button">Save quote to Google Sheets</button>
+<p class="hint" id="saveStatus" role="status" aria-live="polite"></p>
 </section>
 </div>
 </main>
 
-<div id="bar">
+<div id="bar" hidden>
 <button class="btn alt" id="bBack" type="button">Back</button>
 <div class="bar-total"><small>Total</small><b id="barTot">0.00</b></div>
 <button class="btn" id="bNext" type="button">Next</button>
@@ -126,11 +163,101 @@ serviceSections.forEach(function(name,index){
 });
 var nextCustomService=0;
 var currentServiceIndex=0;
-var S={studio:"PR Cini Frames",client:"Pradeep",event:"",date:today,no:"Q-001",cur:"₹",adjustMode:"amount",disc:"",logo:"",
+var S={studio:"PR Cini Frames",client:"Pradeep",event:"",date:today,baseAmount:"",no:"Q-001",cur:"₹",adjustMode:"amount",disc:"",logo:"",
 sv:serviceList,
 ao:["Extra hour of coverage","Additional photographer","Drone coverage","Express photo delivery","Premium photo album"].map(function(name){return{on:false,name:name,detail:""}}),
 dv:[["Edited digital photos (high resolution)"],["Online gallery for sharing"],["Printed album"],["Highlight video"],["USB drive in a gift box"]].map(function(a){return{on:false,name:a[0],detail:""}}),
 tc:["50% advance to confirm the date; balance due on the day of the shoot.","Edited photos delivered within 30 days of the shoot.","Travel and stay outside the home city are charged extra.","The advance is non-refundable if the client cancels.","Copyright stays with the photographer; the client may use photos for personal purposes."].map(function(t){return{on:true,name:t}})};
+
+var APPS_SCRIPT_URL_STORAGE_KEY="shootsheet.appsScriptUrl";
+var SHEET_URL_STORAGE_KEY="shootsheet.sheetUrl";
+var activeAppsScriptUrl="",activeSpreadsheetId="",quoteRows=[],lastSelectedQuote="",formDirty=false,jsonpCallbackSequence=0;
+
+var sheetBase="https://docs.google.com/spreadsheets/d/1IF2UfPCyYTL6mf89EAnPdP6mdv9B90LKSyZ1en8hJh8/export?format=csv&gid=";
+function parseCsv(text){
+  var rows=[],row=[],value="",quoted=false;
+  text=String(text||"").replace(/^\uFEFF/,"");
+  for(var i=0;i<text.length;i++){
+    var ch=text.charAt(i);
+    if(quoted){
+      if(ch==='"'&&text.charAt(i+1)==='"'){value+='"';i++}
+      else if(ch==='"')quoted=false;
+      else value+=ch;
+    }else if(ch==='"'&&value==="")quoted=true;
+    else if(ch===","){row.push(value);value=""}
+    else if(ch==="\r"||ch==="\n"){
+      row.push(value);value="";
+      if(row.some(function(cell){return cell.trim()!==""}))rows.push(row);
+      row=[];
+      if(ch==="\r"&&text.charAt(i+1)==="\n")i++;
+    }else value+=ch;
+  }
+  if(quoted)throw new Error("The spreadsheet contains an unfinished quoted CSV value.");
+  row.push(value);
+  if(row.some(function(cell){return cell.trim()!==""}))rows.push(row);
+  return rows;
+}
+function sheetTable(text){
+  var rows=parseCsv(text);
+  if(!rows.length)throw new Error("A spreadsheet tab is empty.");
+  return{headers:rows.shift().map(function(header){return header.trim().toLowerCase().replace(/[^a-z]/g,"")}),rows:rows};
+}
+function sheetColumn(table,names){
+  for(var i=0;i<names.length;i++){
+    var index=table.headers.indexOf(names[i]);
+    if(index>=0)return index;
+  }
+  throw new Error("A spreadsheet tab is missing a required column.");
+}
+function sheetCell(row,index){return String(row[index]||"").trim()}
+function readServiceDefaults(text){
+  var table=sheetTable(text),sectionCol=sheetColumn(table,["mainsection","section"]),optionCol=sheetColumn(table,["subsection","subservice"]),groups=[],items=[],options=[];
+  table.rows.forEach(function(row){
+    var section=sheetCell(row,sectionCol),option=sheetCell(row,optionCol);
+    if(section){groups.push({groupId:"section-"+groups.length,isGroup:true,on:false,name:section,date:""})}
+    if(option){
+      if(options.indexOf(option)<0)options.push(option);
+    }
+  });
+  if(!groups.length)throw new Error("The Services tab has no main sections.");
+  if(!options.length)throw new Error("The Services tab has no subsections.");
+  groups.forEach(function(group){
+    options.forEach(function(option){
+      items.push({groupId:group.groupId,on:false,name:option,price:"",qty:1});
+    });
+  });
+  return{groups:groups,items:items,options:options};
+}
+function readNamedDefaults(text,kind){
+  var table=sheetTable(text),nameCol=sheetColumn(table,["label","lable","name","item"]),detailCol=table.headers.indexOf("details"),items=[];
+  table.rows.forEach(function(row){
+    var name=sheetCell(row,nameCol);
+    if(!name)return;
+    var item={on:kind==="tc",name:name};
+    if(kind!=="tc")item.detail=detailCol<0?"":sheetCell(row,detailCol);
+    items.push(item);
+  });
+  if(!items.length)throw new Error("A default sections tab has no entries.");
+  return items;
+}
+function loadSheetDefaults(){
+  var tabs=["0","737146490","1750359587","482712406"];
+  return Promise.all(tabs.map(function(gid){
+    return fetch(sheetBase+gid).then(function(response){
+      if(!response.ok)throw new Error("Google Sheets returned HTTP "+response.status+".");
+      return response.text();
+    });
+  })).then(function(contents){
+    var services=readServiceDefaults(contents[0]);
+    var addons=readNamedDefaults(contents[1],"ao");
+    var deliverables=readNamedDefaults(contents[2],"dv");
+    var terms=readNamedDefaults(contents[3],"tc");
+    S.sv=services.groups.concat(services.items);
+    S.ao=addons;S.dv=deliverables;S.tc=terms;
+    serviceSections=services.groups.map(function(group){return group.name});
+    serviceOptions=services.options;
+  });
+}
 
 function h(tag,attrs,kids){var e=document.createElement(tag);for(var k in (attrs||{})){if(k==="text")e.textContent=attrs[k];else e.setAttribute(k,attrs[k])}(kids||[]).forEach(function(c){e.appendChild(c)});return e}
 function $(s){return document.querySelector(s)}
@@ -307,7 +434,8 @@ function selectedItems(key){
 }
 
 function calc(){
-  var sub=0;selectedItems("sv").forEach(function(it){if(!it.isGroup)sub+=num(it.price)*quantity(it)});
+  var calculatedSub=0;selectedItems("sv").forEach(function(it){if(!it.isGroup)calculatedSub+=num(it.price)*quantity(it)});
+  var sub=S.baseAmount.trim()===""?calculatedSub:num(S.baseAmount);
   var d=S.adjustMode==="percent"?Math.min(sub*num(S.disc)/100,sub):Math.min(num(S.disc),sub);
   return{sub:sub,d:d,total:sub-d};
 }
@@ -444,7 +572,15 @@ updateAdjustmentLabels();
 
 document.querySelectorAll("[data-k]").forEach(function(el){
   el.value=S[el.dataset.k];
-  el.addEventListener("input",function(){var k=el.dataset.k;if(k==="disc"){var r=el.value.replace(/[^\d.]/g,"");if(S.adjustMode==="percent"&&num(r)>100)r="100";S.disc=r;el.value=grp(r)}else S[k]=el.value;draw()});
+  el.addEventListener("input",function(){
+    var k=el.dataset.k;
+    if(k==="disc"||k==="baseAmount"){
+      var r=el.value.replace(/[^\d.]/g,"");
+      if(k==="disc"&&S.adjustMode==="percent"&&num(r)>100)r="100";
+      S[k]=r;el.value=grp(r);
+    }else S[k]=el.value;
+    draw();
+  });
 });
 document.querySelectorAll("[data-add]").forEach(function(b){
   b.onclick=function(){var k=b.dataset.add;
@@ -476,16 +612,29 @@ $("#logo").addEventListener("change",function(){
 function toast(m){var t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(function(){t.style.display="none"},3200)}
 
 function snap(){
+  if(typeof window.html2canvas!=="function")throw new Error("The preview image library did not load. Check your internet connection and refresh.");
   var c=$("#sheet").cloneNode(true);c.removeAttribute("id");
   var box=h("div");box.style.cssText="position:fixed;left:-10000px;top:0;width:540px";
   box.appendChild(c);document.body.appendChild(box);
   return html2canvas(c,{scale:2,backgroundColor:"#ffffff",useCORS:true}).then(function(cv){box.remove();return cv},function(e){box.remove();throw e});
 }
-function pagesOf(cv){var ph=Math.round(cv.width*16/9),n=Math.max(1,Math.round(cv.height/ph)),out=[];for(var i=0;i<n;i++){var hh=Math.min(ph,cv.height-i*ph),pc=document.createElement("canvas");pc.width=cv.width;pc.height=ph;var g=pc.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,pc.width,ph);g.drawImage(cv,0,i*ph,cv.width,hh,0,0,cv.width,hh);out.push(pc)}return out}
-function blobOf(cv){return new Promise(function(res){cv.toBlob(res,"image/jpeg",0.92)})}
+function pagesOf(cv){var ph=Math.round(cv.width*16/9),n=Math.max(1,Math.ceil(cv.height/ph)),out=[];for(var i=0;i<n;i++){var hh=Math.min(ph,cv.height-i*ph),pc=document.createElement("canvas");pc.width=cv.width;pc.height=ph;var g=pc.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,pc.width,ph);g.drawImage(cv,0,i*ph,cv.width,hh,0,0,cv.width,hh);out.push(pc)}return out}
+function blobOf(cv){
+  return new Promise(function(resolve,reject){
+    if(typeof cv.toBlob!=="function"){reject(new Error("This browser cannot create JPEG files."));return}
+    try{
+      cv.toBlob(function(blob){
+        if(blob)resolve(blob);
+        else reject(new Error("Could not encode the JPEG file."));
+      },"image/jpeg",0.92);
+    }catch(error){reject(error)}
+  });
+}
 
 function pdfBlob(cv){
-  var J=window.jspdf.jsPDF,doc=new J({unit:"mm",format:[90,160]});
+  var J=window.jspdf&&window.jspdf.jsPDF;
+  if(typeof J!=="function")throw new Error("The PDF library did not load. Check your internet connection and refresh.");
+  var doc=new J({unit:"mm",format:[90,160]});
   var pw=90,ph=160,pxPage=Math.floor(cv.width*ph/pw),y=0,first=true;
   while(y<cv.height){
     var sl=Math.min(pxPage,cv.height-y),pc=document.createElement("canvas");
@@ -497,6 +646,24 @@ function pdfBlob(cv){
     y+=sl;
   }
   return doc.output("blob");
+}
+
+function saveBrowser(filename,blob){
+  if(!blob||!blob.size) return Promise.reject(new Error("The generated file is empty."));
+  if(!window.URL||typeof window.URL.createObjectURL!=="function")
+    return Promise.reject(new Error("This browser does not support file downloads."));
+  var link=document.createElement("a"),objectUrl="";
+  try{
+    objectUrl=window.URL.createObjectURL(blob);
+    link.href=objectUrl;link.download=filename;link.style.display="none";
+    document.body.appendChild(link);link.click();link.remove();
+    window.setTimeout(function(){window.URL.revokeObjectURL(objectUrl)},60000);
+    return Promise.resolve();
+  }catch(error){
+    link.remove();
+    if(objectUrl)window.URL.revokeObjectURL(objectUrl);
+    return Promise.reject(new Error("The browser could not start the download: "+(error.message||String(error))));
+  }
 }
 
 function saveNative(filename,blob){
@@ -520,29 +687,295 @@ async function save(kind){
   try{
     var dl=window.claude?await window.claude.use("downloads"):null;
     var native=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.fileSave;
-    if(!dl&&!native){toast("Saving files isn’t available in this view. Open the page in a browser.");return}
     var cv=await snap();
     var name="quote-"+(S.no||"shootsheet").replace(/[^\w-]+/g,"-");
     if(kind==="pdf"){
       var pdf=pdfBlob(cv);
-      if(dl)await dl.save({filename:name+".pdf",data:pdf});else await saveNative(name+".pdf",pdf);
+      if(dl)await dl.save({filename:name+".pdf",data:pdf});
+      else if(native)await saveNative(name+".pdf",pdf);
+      else await saveBrowser(name+".pdf",pdf);
       toast("PDF ready");
     }else{
       var pgs=pagesOf(cv);
       for(var i=0;i<pgs.length;i++){
         var jpg=await blobOf(pgs[i]),filename=name+(pgs.length>1?"-"+(i+1):"")+".jpg";
-        if(dl)await dl.save({filename:filename,data:jpg});else await saveNative(filename,jpg);
+        if(dl)await dl.save({filename:filename,data:jpg});
+        else if(native)await saveNative(filename,jpg);
+        else await saveBrowser(filename,jpg);
       }
       toast(pgs.length>1?pgs.length+" JPEG pages ready":"JPEG ready");
     }
   }catch(e){
-    if(!e||e.code!=="declined")toast("Couldn’t save the file. Try again.");
+    console.error("Could not save the "+kind+" file.",e);
+    if(!e||e.code!=="declined")toast("Couldn’t save file: "+(e&&e.message||"unknown error"));
   }finally{btns.forEach(function(b){b.disabled=false})}
 }
 $("#bPdf").onclick=function(){save("pdf")};
 $("#bJpg").onclick=function(){save("jpg")};
 
-["sv","ao","dv","tc"].forEach(renderList);draw();showStep(0);
+function initializeApp(){
+  ["sv","ao","dv","tc"].forEach(renderList);draw();showStep(0);
+  $("#loadingDefaults").hidden=true;
+  $("main").hidden=false;
+  $("#bar").hidden=false;
+  setupGoogleSheets();
+}
+loadSheetDefaults().then(initializeApp,function(error){
+  console.error("Could not load default sections from Google Sheets.",error);
+  initializeApp();
+  toast("Could not load defaults from Google Sheets. Built-in defaults are shown.");
+});
+
+function setSheetStatus(message){$("#sheetStatus").textContent=message}
+function setSaveStatus(message){$("#saveStatus").textContent=message}
+function setupGoogleSheets(){
+  var button=$("#connectSheets"),urlInput=$("#quoteSpreadsheetUrl"),appsScriptInput=$("#appsScriptUrl");
+  var storageReadError="";
+  try{
+    urlInput.value=localStorage.getItem(SHEET_URL_STORAGE_KEY)||"";
+    appsScriptInput.value=localStorage.getItem(APPS_SCRIPT_URL_STORAGE_KEY)||"";
+  }
+  catch(error){
+    storageReadError=error.message;
+    console.error("Could not read saved Google Sheets settings.",error);
+  }
+  function updateConnectButton(){button.disabled=!appsScriptInput.value.trim()||!urlInput.value.trim()}
+  function clearConnection(){
+    activeAppsScriptUrl="";activeSpreadsheetId="";quoteRows=[];lastSelectedQuote="";
+    $("#previousQuote").disabled=true;
+    $("#previousQuote").innerHTML='<option value="">Click Load quotes to load saved quotes</option>';
+    $("#bSaveQuote").disabled=true;
+    updateConnectButton();
+  }
+  function rememberInput(input,key,label){
+    try{
+      if(input.value.trim())localStorage.setItem(key,input.value.trim());
+      else localStorage.removeItem(key);
+      return true;
+    }catch(error){
+      setSheetStatus("Could not remember the "+label+": "+error.message);
+      console.error("Could not remember the "+label+".",error);
+      return false;
+    }
+  }
+  $("#bSaveQuote").disabled=true;
+  urlInput.addEventListener("input",function(){
+    clearConnection();
+    if(rememberInput(this,SHEET_URL_STORAGE_KEY,"spreadsheet URL"))
+      setSheetStatus(this.value.trim()?"Spreadsheet URL changed. Click Load quotes to connect it.":"Paste a Google Sheets URL.");
+  });
+  appsScriptInput.addEventListener("input",function(){
+    clearConnection();
+    if(rememberInput(this,APPS_SCRIPT_URL_STORAGE_KEY,"Apps Script URL"))
+      setSheetStatus(this.value.trim()?"Apps Script URL changed. Click Load quotes to reconnect.":"Paste your Apps Script web app URL.");
+  });
+  if(storageReadError){
+    setSheetStatus("Could not read saved Google Sheets settings: "+storageReadError);
+  }else if(appsScriptInput.value.trim()&&urlInput.value.trim()){
+    loadSavedQuotes();
+  }else if(!appsScriptInput.value.trim()){
+    setSheetStatus("Set up and paste your Apps Script web app URL to connect Google Sheets.");
+    $("#previousQuote").innerHTML='<option value="">Set your Apps Script URL to load quotes</option>';
+  }else{
+    setSheetStatus("Paste a Google Sheets URL, then click Load quotes.");
+  }
+  button.onclick=loadSavedQuotes;
+  $("#copyAppsScriptCode").onclick=copyAppsScriptCode;
+  $("#previousQuote").onchange=function(){
+    if(!this.value)return;
+    if(formDirty&&!window.confirm("Loading this quote will replace the current form details. Continue?")){
+      this.value=lastSelectedQuote;return;
+    }
+    loadPreviousQuote(this.value);
+  };
+  $("#bSaveQuote").onclick=saveQuoteToSheets;
+  document.addEventListener("input",function(event){
+    if(event.target.closest(".wizard-step")&&!["previousQuote","appsScriptUrl","quoteSpreadsheetUrl"].includes(event.target.id))formDirty=true;
+  });
+  document.addEventListener("change",function(event){
+    if(event.target.closest(".wizard-step")&&!["previousQuote","appsScriptUrl","quoteSpreadsheetUrl"].includes(event.target.id))formDirty=true;
+  });
+  document.addEventListener("click",function(event){
+    if(event.target.closest("[data-add],.x,.service-section-remove"))formDirty=true;
+  });
+}
+function appsScriptUrlFromInput(value){
+  var url;
+  try{url=new URL(String(value||"").trim())}
+  catch(error){throw new Error("Paste the web app URL from your Apps Script deployment.")}
+  if(url.protocol!=="https:"||url.hostname!=="script.google.com"||
+    !/^\/macros\/s\/[A-Za-z0-9_-]+\/exec\/?$/.test(url.pathname)||url.search||url.hash)
+    throw new Error("Use the HTTPS Apps Script web app URL ending in /exec.");
+  return url.origin+url.pathname.replace(/\/$/,"");
+}
+function spreadsheetIdFromUrl(value){
+  var url;
+  try{url=new URL(String(value||"").trim())}
+  catch(error){throw new Error("Paste a complete Google Sheets URL.")}
+  if(url.protocol!=="https:"||url.hostname!=="docs.google.com")
+    throw new Error("Use an HTTPS link from docs.google.com.");
+  var match=url.pathname.match(/^\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/|$)/);
+  if(!match)throw new Error("That link does not look like a Google Sheets spreadsheet URL.");
+  return match[1];
+}
+function copyAppsScriptCode(){
+  var button=$("#copyAppsScriptCode"),status=$("#appsScriptSetupStatus");
+  button.disabled=true;
+  status.textContent="Reading Code.gs...";
+  fetch("./Code.gs",{cache:"no-store"}).then(function(response){
+    if(!response.ok)throw new Error("Could not retrieve Code.gs (HTTP "+response.status+").");
+    return response.text();
+  }).then(function(code){
+    if(!code.trim())throw new Error("Code.gs is empty.");
+    if(!navigator.clipboard||!navigator.clipboard.writeText)
+      throw new Error("Clipboard access is unavailable. Use Open Code.gs to copy it manually.");
+    return navigator.clipboard.writeText(code);
+  }).then(function(){
+    status.textContent="Code.gs copied. Paste it into your Apps Script project's Code.gs file.";
+  },function(error){
+    status.textContent="Could not copy Code.gs: "+error.message+" Use Open Code.gs to copy it manually.";
+    console.error("Could not copy Apps Script code.",error);
+  }).then(function(){button.disabled=false});
+}
+function jsonpRequest(action,params){
+  if(!activeAppsScriptUrl)return Promise.reject(new Error("Your Apps Script web app URL is not configured."));
+  return new Promise(function(resolve,reject){
+    var callback="shootSheetJsonp"+Date.now()+(++jsonpCallbackSequence);
+    var script=document.createElement("script"),timer;
+    function cleanup(){
+      clearTimeout(timer);
+      script.remove();
+      delete window[callback];
+    }
+    window[callback]=function(response){
+      cleanup();
+      if(!response||response.error)reject(new Error(response&&response.error||"The spreadsheet endpoint returned an invalid response."));
+      else resolve(response);
+    };
+    script.onerror=function(){cleanup();reject(new Error("Could not reach the Apps Script web app."))};
+    var query=["action="+encodeURIComponent(action),"callback="+encodeURIComponent(callback)];
+    Object.keys(params||{}).forEach(function(key){query.push(encodeURIComponent(key)+"="+encodeURIComponent(params[key]))});
+    script.src=activeAppsScriptUrl+(activeAppsScriptUrl.indexOf("?")<0?"?":"&")+query.join("&");
+    timer=setTimeout(function(){cleanup();reject(new Error("The spreadsheet endpoint timed out."))},20000);
+    document.head.appendChild(script);
+  });
+}
+function renderSavedQuotes(quotes){
+  if(!Array.isArray(quotes))throw new Error("The spreadsheet endpoint returned an invalid quote list.");
+  quoteRows=quotes;
+  var select=$("#previousQuote"),selected=lastSelectedQuote,seen={};
+  select.innerHTML="";
+  select.appendChild(h("option",{value:"",text:quoteRows.length?"Select a quote to load":"No quotes saved yet"}));
+  quoteRows.slice().reverse().forEach(function(quote){
+    quote.number=String(quote.quoteNumber||"").trim();
+    if(!quote.number||seen[quote.number])return;
+    seen[quote.number]=true;
+    var label=quote.number+(quote.client?" — "+quote.client:"")+(quote.event?" ("+quote.event+")":"");
+    select.appendChild(h("option",{value:quote.number,text:label}));
+  });
+  select.disabled=false;
+  select.value=selected&&seen[selected]?selected:"";
+  if(!select.value)lastSelectedQuote="";
+  return quoteRows;
+}
+function loadSavedQuotes(){
+  var button=$("#connectSheets"),urlInput=$("#quoteSpreadsheetUrl"),appsScriptInput=$("#appsScriptUrl"),spreadsheetId,appsScriptUrl;
+  try{
+    appsScriptUrl=appsScriptUrlFromInput(appsScriptInput.value);
+    spreadsheetId=spreadsheetIdFromUrl(urlInput.value);
+  }
+  catch(error){
+    activeAppsScriptUrl="";activeSpreadsheetId="";$("#previousQuote").disabled=true;$("#bSaveQuote").disabled=true;
+    quoteRows=[];lastSelectedQuote="";
+    setSheetStatus("Could not load quotes: "+error.message);
+    return;
+  }
+  activeAppsScriptUrl=appsScriptUrl;activeSpreadsheetId=spreadsheetId;
+  button.disabled=true;urlInput.disabled=true;appsScriptInput.disabled=true;$("#bSaveQuote").disabled=true;
+  setSheetStatus("Loading saved quotes...");
+  jsonpRequest("list",{spreadsheetId:spreadsheetId}).then(function(response){
+    renderSavedQuotes(response.quotes);
+    $("#bSaveQuote").disabled=false;
+    setSheetStatus(quoteRows.length?quoteRows.length+" saved quote(s) loaded.":"No saved quotes yet.");
+  }).catch(function(error){
+    activeAppsScriptUrl="";activeSpreadsheetId="";
+    quoteRows=[];lastSelectedQuote="";
+    $("#previousQuote").disabled=true;$("#bSaveQuote").disabled=true;
+    setSheetStatus("Could not load quotes: "+error.message);
+    toast("Could not load quotes from Google Sheets.");
+  }).then(function(){
+    button.disabled=!appsScriptInput.value.trim()||!urlInput.value.trim();
+    urlInput.disabled=false;appsScriptInput.disabled=false;
+  });
+}
+function validQuoteData(data){
+  return data&&typeof data==="object"&&["studio","client","event","date","no","adjustMode","disc"].every(function(key){return typeof data[key]==="string"})&&
+    (data.baseAmount===undefined||typeof data.baseAmount==="string")&&
+    ["sv","ao","dv","tc"].every(function(key){return Array.isArray(data[key])&&data[key].every(function(item){return item&&typeof item==="object"&&typeof item.name==="string"&&typeof item.on==="boolean"})});
+}
+function loadPreviousQuote(quoteNumber){
+  if(!activeSpreadsheetId){setSheetStatus("Load a spreadsheet before selecting a quote.");return}
+  var spreadsheetId=activeSpreadsheetId,urlInput=$("#quoteSpreadsheetUrl"),appsScriptInput=$("#appsScriptUrl"),select=$("#previousQuote");
+  urlInput.disabled=true;appsScriptInput.disabled=true;select.disabled=true;
+  setSheetStatus("Loading quote...");
+  jsonpRequest("load",{spreadsheetId:spreadsheetId,quoteNumber:quoteNumber}).then(function(response){
+    var data=response.quoteData;
+    if(typeof data==="string")data=JSON.parse(data);
+    if(!validQuoteData(data))throw new Error("The saved quote data is incomplete or invalid.");
+    S=data;
+    if(typeof S.baseAmount!=="string")S.baseAmount="";
+    nextCustomService=S.sv.filter(function(item){return item.isGroup&&item.custom}).length;
+    currentServiceIndex=0;
+    document.querySelectorAll("[data-k]").forEach(function(input){input.value=S[input.dataset.k]||""});
+    $("#adjustMode").value=S.adjustMode;
+    updateAdjustmentLabels();
+    ["sv","ao","dv","tc"].forEach(renderList);
+    draw();showStep(1);formDirty=false;
+    lastSelectedQuote=String(S.no);
+    $("#previousQuote").value=lastSelectedQuote;
+    setSheetStatus("Loaded quote "+S.no+".");
+  }).catch(function(error){
+    setSheetStatus("Could not load quote: "+error.message);
+    toast("Could not load that quote.");
+  }).then(function(){
+    urlInput.disabled=false;appsScriptInput.disabled=false;select.disabled=false;
+  });
+}
+function saveQuoteToSheets(){
+  var button=$("#bSaveQuote"),quoteNumber=String(S.no||"").trim();
+  if(!quoteNumber){toast("Enter a quote number before saving.");$("#no").focus();return}
+  if(!$("#date").value){toast("Choose a quote date before saving.");$("#date").focus();return}
+  if(!activeAppsScriptUrl){setSaveStatus("Load a spreadsheet using your Apps Script web app URL before saving.");return}
+  if(!activeSpreadsheetId){setSaveStatus("Load a spreadsheet before saving.");return}
+  S.no=quoteNumber;$("#no").value=quoteNumber;
+  var quoteData=JSON.stringify(S);
+  if(quoteData.length>45000){toast("Quote data is too large for one spreadsheet cell. Remove the background logo or reduce its size.");return}
+  var updatedAt=new Date().toISOString();
+  var spreadsheetId=activeSpreadsheetId,endpointUrl=activeAppsScriptUrl,urlInput=$("#quoteSpreadsheetUrl"),appsScriptInput=$("#appsScriptUrl");
+  var payload={spreadsheetId:spreadsheetId,quoteNumber:quoteNumber,client:S.client,event:S.event,date:S.date,updatedAt:updatedAt,quoteData:quoteData};
+  button.disabled=true;urlInput.disabled=true;appsScriptInput.disabled=true;button.textContent="Saving quote...";
+  setSaveStatus("Saving to the selected Google spreadsheet...");
+  fetch(endpointUrl,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(payload)})
+    .then(function(){return jsonpRequest("list",{spreadsheetId:spreadsheetId})})
+    .then(function(response){
+      renderSavedQuotes(response.quotes);
+      var saved=quoteRows.some(function(quote){
+        return String(quote.quoteNumber||"").trim()===quoteNumber&&String(quote.updatedAt||"")===updatedAt;
+      });
+      if(!saved)throw new Error("The Apps Script endpoint did not confirm the save. Check the deployment and its configured spreadsheet.");
+      lastSelectedQuote=quoteNumber;
+      $("#previousQuote").value=quoteNumber;
+      formDirty=false;
+      setSaveStatus("Saved "+quoteNumber+". Saving again will update it.");
+      setSheetStatus("Quote saved to the selected spreadsheet.");
+      toast("Quote saved to Google Sheets");
+    }).catch(function(error){
+      setSaveStatus("Could not save: "+error.message);
+      toast("Could not save quote to Google Sheets.");
+    }).then(function(){
+      button.disabled=false;urlInput.disabled=false;appsScriptInput.disabled=false;button.textContent="Save quote to Google Sheets";
+    });
+}
 </script>
 </body>
 </html>
