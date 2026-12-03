@@ -470,8 +470,9 @@ function draw(){
     h("div",{},[h("span",{text:"Shoot or event"}),h("b",{text:S.event||"—"})])]));
   [["sv","Services"],["ao","Add-ons"],["dv","Deliverables"]].forEach(function(p){
     var items=selectedItems(p[0]);
-    sh.appendChild(h("h4",{text:p[1]}));
-    if(!items.length){sh.appendChild(h("div",{class:"empty",text:"Nothing selected"}));return}
+    var section=h("div",{class:"sheet-section"});
+    section.appendChild(h("h4",{text:p[1]}));
+    if(!items.length){section.appendChild(h("div",{class:"empty",text:"Nothing selected"}));sh.appendChild(section);return}
     var tb=h("tbody");
     items.forEach(function(i){
       if(i.isGroup){tb.appendChild(h("tr",{},[h("td",{class:"group-line",text:i.name}),h("td",{class:"p",text:i.date?fmtDate(i.date):""})]));return}
@@ -480,7 +481,8 @@ function draw(){
       var itemDetails=p[0]==="sv"?"q: "+qty+(String(i.price==null?"":i.price).trim()!==""?", ₹: "+grp(i.price):""):"";
       var itemName=p[0]==="sv"?i.name+" ("+itemDetails+")":i.name;
       tb.appendChild(h("tr",{},[h("td",{class:"sub-item",text:itemName}),h("td",{class:"p",text:n>0?money(n*qty):"Included"})]))});
-    sh.appendChild(h("table",{},[tb]));
+    section.appendChild(h("table",{},[tb]));
+    sh.appendChild(section);
   });
   var tot=h("div",{class:"tot"},[h("div",{},[h("span",{text:"Subtotal"}),h("span",{text:money(c.sub)})])]);
   if(c.d>0)tot.appendChild(h("div",{},[h("span",{text:"Discount"+(S.adjustMode==="percent"?" ("+num(S.disc)+"%)":"")}),h("span",{text:"− "+money(c.d)})]));
@@ -488,8 +490,9 @@ function draw(){
   sh.appendChild(tot);
   var terms=S.tc.filter(function(t){return t.on&&t.name.trim()});
   if(terms.length){
-    sh.appendChild(h("h4",{text:"Terms and conditions"}));
-    var ol=h("ol",{class:"terms"});terms.forEach(function(t){ol.appendChild(h("li",{text:t.name}))});sh.appendChild(ol);
+    var section=h("div",{class:"sheet-section"});
+    section.appendChild(h("h4",{text:"Terms and conditions"}));
+    var ol=h("ol",{class:"terms"});terms.forEach(function(t){ol.appendChild(h("li",{text:t.name}))});section.appendChild(ol);sh.appendChild(section);
   }
   layout(sh);
 }
@@ -500,18 +503,17 @@ function layout(sh){
   sh.querySelectorAll(".sheet-footer").forEach(function(n){n.remove()});
   sh.style.minHeight="";
   function top(e){var y=0;while(e&&e!==sh){y+=e.offsetTop;e=e.offsetParent}return y}
-  sh.querySelectorAll("tr,li,h4,.tot").forEach(function(e){
-    var t=top(e),need=e.offsetHeight+(e.tagName==="H4"?46:0),pg=Math.floor(t/P);
-    if(t+need>(pg+1)*P&&t>pg*P+30){
+  sh.querySelectorAll(".sheet-section,.tot").forEach(function(e){
+    var t=top(e),need=Math.min(e.offsetHeight,P-126),pg=Math.floor(t/P);
+    if(t+need>(pg+1)*P-90&&t>pg*P+30){
       var push=(pg+1)*P+36-t;
-      if(e.tagName==="TR")e.querySelectorAll("td").forEach(function(td){td.style.paddingTop=(7+push)+"px"});
-      else e.style.marginTop=((parseFloat(getComputedStyle(e).marginTop)||0)+push)+"px";
+      e.style.marginTop=((parseFloat(getComputedStyle(e).marginTop)||0)+push)+"px";
     }
   });
   var pages=Math.max(1,Math.ceil(sh.offsetHeight/P));
   sh.style.minHeight=pages*P+"px";
   for(var i=0;i<pages;i++){
-    var footer=h("div",{class:"sheet-footer",text:fmtDate(S.date)});
+    var footer=h("div",{class:"sheet-footer",text:(S.studio||"Your studio")+" | "+fmtDate(S.date)});
     footer.style.top=((i+1)*P-58)+"px";
     sh.appendChild(footer);
   }

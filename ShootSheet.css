@@ -93,7 +93,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 #sheet,.export-sheet{position:relative;width:540px;background:#fff;color:#111;padding:12px 34px 0;font:14px/1.5 Manrope,-apple-system,sans-serif}
 #sheet *,.export-sheet *{color:inherit}
 .sheet-logo{position:absolute;left:50%;top:50%;width:60%;max-height:60%;object-fit:contain;transform:translate(-50%,-50%);opacity:.12;pointer-events:none;z-index:0}
-#sheet>.hd,#sheet>.meta,#sheet>h4,#sheet>table,#sheet>.tot,#sheet>ol,#sheet>.empty,.export-sheet>.hd,.export-sheet>.meta,.export-sheet>h4,.export-sheet>table,.export-sheet>.tot,.export-sheet>ol,.export-sheet>.empty{position:relative;z-index:1}
+#sheet>.hd,#sheet>.meta,#sheet>.tot,.export-sheet>.hd,.export-sheet>.meta,.export-sheet>.tot{position:relative;z-index:1}
+#sheet>.sheet-section,.export-sheet>.sheet-section{position:relative;z-index:1;display:flow-root}
 .hd{display:grid;grid-template-columns:1fr auto 1fr;align-items:flex-start;gap:12px;border-bottom:2px solid #111;padding-bottom:16px}
 .hd .studio{grid-column:2;text-align:center;min-width:220px}
 .hd .r{grid-column:3;text-align:right;font-size:13px}
