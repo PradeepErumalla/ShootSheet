@@ -138,17 +138,16 @@
 </main>
 
 <div id="bar" hidden>
-<button class="btn alt" id="bBack" type="button">Back</button>
-<div class="bar-total"><small>Total</small><b id="barTot">0.00</b></div>
-<button class="btn" id="bNext" type="button">Next</button>
 <div class="preview-actions" hidden>
 <button class="btn" id="bPdf" type="button" aria-label="Save as PDF" title="Save as PDF">PDF</button>
 <button class="btn" id="bJpg" type="button" aria-label="Save as JPEG" title="Save as JPEG">JPEG</button>
-<button class="btn" id="bSaveQuote" type="button" aria-label="Save quote to Google Sheets" title="Save quote to Google Sheets">Sheets</button>
-<button class="btn share-btn" id="bShare" type="button" aria-label="Share quote as JPEG" title="Share quote as JPEG">
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L7 9m5-5 5 5M5 13v7h14v-7"/></svg>
-</button>
+<button class="btn" id="bSaveQuote" type="button" aria-label="Save quote to Google Sheets" title="Save quote to Google Sheets">Save to sheet</button>
 <p class="hint" id="saveStatus" role="status" aria-live="polite"></p>
+</div>
+<div class="bar-main">
+<button class="btn alt" id="bBack" type="button">Back</button>
+<div class="bar-total"><small>Total</small><b id="barTot">0.00</b></div>
+<button class="btn" id="bNext" type="button">Next</button>
 </div>
 </div>
 <div id="toast" role="status"></div>
@@ -563,7 +562,8 @@ function showStep(step){
   $("#bBack").hidden=currentStep===0;
   $("#bNext").hidden=currentStep===wizardSteps.length-1;
   $(".bar-total").hidden=currentStep<5;
-  $("#bNext").textContent=currentStep===wizardSteps.length-2?"Review quote":"Next";
+  $("#bar").classList.toggle("starting",currentStep===0);
+  $("#bNext").textContent=currentStep===0?"Get Started":currentStep===wizardSteps.length-2?"Review quote":"Next";
   window.scrollTo(0,0);
   if(currentStep===wizardSteps.length-1)draw();
 }
@@ -729,29 +729,6 @@ async function save(kind){
 }
 $("#bPdf").onclick=function(){save("pdf")};
 $("#bJpg").onclick=function(){save("jpg")};
-async function shareJpeg(){
-  var button=$("#bShare");
-  if(!$("#date").value){toast("Choose a quote date before sharing.");$("#date").focus();return}
-  if(!window.navigator||typeof window.navigator.share!=="function"){toast("Sharing is not supported on this device.");return}
-  if(typeof window.File!=="function"){toast("This browser cannot create files for sharing.");return}
-  button.disabled=true;
-  try{
-    var cv=await snap(),pages=pagesOf(cv),name="quote-"+(S.no||"shootsheet").replace(/[^\w-]+/g,"-"),files=[];
-    for(var i=0;i<pages.length;i++){
-      var blob=await blobOf(pages[i]),filename=name+(pages.length>1?"-"+(i+1):"")+".jpg";
-      files.push(new window.File([blob],filename,{type:"image/jpeg"}));
-    }
-    if(typeof window.navigator.canShare==="function"&&!window.navigator.canShare({files:files}))
-      throw new Error("JPEG sharing is not supported on this device.");
-    await window.navigator.share({files:files,title:"Quote "+S.no,text:"Photography quote "+S.no});
-    toast("Quote shared");
-  }catch(error){
-    if(error&&error.name==="AbortError")return;
-    console.error("Could not share the quote as JPEG.",error);
-    toast("Could not share quote: "+(error&&error.message||"unknown error"));
-  }finally{button.disabled=false}
-}
-$("#bShare").onclick=shareJpeg;
 
 function initializeApp(){
   ["sv","ao","dv","tc"].forEach(renderList);draw();showStep(0);
